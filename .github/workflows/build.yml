@@ -1,71 +1,81 @@
-      - name: Aplicar SwipeRefreshLayout e navegação interna no Android
+name: Build Android Release APK
+
+on:
+  push:
+    branches: [principal]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Instalar dependências e sincronizar Capacitor
         run: |
-          APP_GRADLE="android/app/build.gradle"
-          if ! grep -q "androidx.swiperefreshlayout:swiperefreshlayout" "$APP_GRADLE"; then
-            sed -i 's/dependencies {/dependencies {\n    implementation "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0"/' "$APP_GRADLE"
-          fi
+          npm install
+          npx cap add android
+          npx cap sync android
 
-          MAIN_JAVA=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
-          PKG_LINE=$(head -n 1 "$MAIN_JAVA")
+      - name: Compilar APK Release (unsigned)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease
 
-          {
-            echo "$PKG_LINE"
-            cat <<'EOF'
+      - name: Decodificar Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | tr -d '\n' | base64 -d > release.keystore
 
-import android.os.Bundle;
-import android.view.ViewGroup;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebView;
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
-import com.getcapacitor.BridgeActivity;
-import com.getcapacitor.BridgeWebViewClient;
+      - name: Localizar Android SDK build-tools
+        id: sdk
+        run: |
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          echo "path=$BUILD_TOOLS" >> $GITHUB_OUTPUT
 
-public class MainActivity extends BridgeActivity {
-    private SwipeRefreshLayout swipeRefresh;
+      - name: Alinhar (zipalign) e assinar (apksigner)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          UNSIGNED="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          ALIGNED="android/app/build/outputs/apk/release/app-release-aligned.apk"
+          SIGNED="android/app/build/outputs/apk/release/app-release-signed.apk"
 
-    @Override
-    public void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
+          "${{ steps.sdk.outputs.path }}/zipalign" -p -f 4 "$UNSIGNED" "$ALIGNED"
+          "${{ steps.sdk.outputs.path }}/apksigner" sign \
+            --ks release.keystore \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --out "$SIGNED" \
+            "$ALIGNED"
 
-        WebView webView = getBridge().getWebView();
-        swipeRefresh = new SwipeRefreshLayout(this);
+      - name: Remover keystore temporária
+        if: always()
+        run: rm -f release.keystore
 
-        if (webView.getParent() instanceof ViewGroup) {
-            ViewGroup parent = (ViewGroup) webView.getParent();
-            int index = parent.indexOfChild(webView);
-            parent.removeView(webView);
-            swipeRefresh.addView(webView);
-            parent.addView(swipeRefresh, index);
-        }
+      - name: Preparar APK com nome do app
+        run: cp android/app/build/outputs/apk/release/app-release-signed.apk SimpCity.apk
 
-        swipeRefresh.setOnRefreshListener(() -> {
-            webView.reload();
-            swipeRefresh.setRefreshing(false);
-        });
-
-        swipeRefresh.setOnChildScrollUpCallback((parent, child) -> webView.getScrollY() > 0);
-
-        webView.getSettings().setSupportMultipleWindows(false);
-        getBridge().setWebViewClient(new BridgeWebViewClient(getBridge()) {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                String url = request.getUrl().toString();
-                if (url.startsWith("http://") || url.startsWith("https://")) {
-                    view.loadUrl(url);
-                    return true;
-                }
-                return super.shouldOverrideUrlLoading(view, request);
-            }
-        });
-    }
-
-    @Override
-    public void onResume() {
-        super.onResume();
-        if (swipeRefresh != null) {
-            swipeRefresh.setRefreshing(false);
-        }
-    }
-}
-EOF
-          } > "$MAIN_JAVA.tmp" && mv "$MAIN_JAVA.tmp" "$MAIN_JAVA"
+      - name: Publicar APK Release assinado
+        uses: actions/upload-artifact@v4
+        with:
+          name: SimpCity-release-signed
+          path: SimpCity.apk

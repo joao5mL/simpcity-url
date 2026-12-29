@@ -32,8 +32,13 @@ jobs:
       - name: Compilar APK Release (unsigned)
         working-directory: android
         run: |
-          chmod +x gradlew
-          ./gradlew assembleRelease
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew assembleRelease
+          else
+            gradle --version
+            gradle assembleRelease --no-daemon
+          fi
 
       - name: Decodificar Keystore
         env:

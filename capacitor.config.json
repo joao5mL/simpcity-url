@@ -1,6 +1,6 @@
 {
   "appId": "com.simpcity.url",
-  "appName": "$impCity",
+  "appName": "SimpCity",
   "webDir": "www",
   "server": {
     "url": "https://simpcity.cr",

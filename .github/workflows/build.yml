@@ -30,6 +30,85 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Aplicar SwipeRefreshLayout e navegação interna no Android
+        run: |
+          APP_GRADLE="android/app/build.gradle"
+          if ! grep -q "androidx.swiperefreshlayout:swiperefreshlayout" "$APP_GRADLE"; then
+            python3 - <<'PY'
+from pathlib import Path
+p = Path("android/app/build.gradle")
+text = p.read_text(encoding="utf-8")
+target = "dependencies {"
+line = '    implementation "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0"\n'
+if target in text:
+    text = text.replace(target, target + "\n" + line, 1)
+    p.write_text(text, encoding="utf-8")
+PY
+          fi
+
+          MAIN_JAVA=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          PKG_LINE=$(head -n 1 "$MAIN_JAVA")
+
+          cat <<EOF > "$MAIN_JAVA"
+$PKG_LINE
+
+import android.os.Bundle;
+import android.view.ViewGroup;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebView;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebViewClient;
+
+public class MainActivity extends BridgeActivity {
+    private SwipeRefreshLayout swipeRefresh;
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        WebView webView = getBridge().getWebView();
+        swipeRefresh = new SwipeRefreshLayout(this);
+
+        if (webView.getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) webView.getParent();
+            int index = parent.indexOfChild(webView);
+            parent.removeView(webView);
+            swipeRefresh.addView(webView);
+            parent.addView(swipeRefresh, index);
+        }
+
+        swipeRefresh.setOnRefreshListener(() -> {
+            webView.reload();
+            swipeRefresh.setRefreshing(false);
+        });
+
+        swipeRefresh.setOnChildScrollUpCallback((parent, child) -> webView.getScrollY() > 0);
+
+        webView.getSettings().setSupportMultipleWindows(false);
+        getBridge().setWebViewClient(new BridgeWebViewClient(getBridge()) {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                String url = request.getUrl().toString();
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    view.loadUrl(url);
+                    return true;
+                }
+                return super.shouldOverrideUrlLoading(view, request);
+            }
+        });
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (swipeRefresh != null) {
+            swipeRefresh.setRefreshing(false);
+        }
+    }
+}
+EOF
+
       - name: Compilar APK Release (unsigned)
         working-directory: android
         run: |
@@ -71,8 +150,11 @@ jobs:
         if: always()
         run: rm -f release.keystore
 
+      - name: Preparar APK com nome do app
+        run: cp android/app/build/outputs/apk/release/app-release-signed.apk SimpCity.apk
+
       - name: Publicar APK Release assinado
         uses: actions/upload-artifact@v4
         with:
-          name: app-release-signed-apk
-          path: android/app/build/outputs/apk/release/app-release-signed.apk
+          name: SimpCity-release-signed
+          path: SimpCity.apk

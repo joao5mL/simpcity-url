@@ -6,8 +6,7 @@
     "url": "https://simpcity.cr",
     "cleartext": false,
     "allowNavigation": [
-      "simpcity.cr",
-      "*.simpcity.cr"
+      "*"
     ]
   }
 }

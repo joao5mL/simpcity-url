@@ -4,6 +4,10 @@
   "webDir": "www",
   "server": {
     "url": "https://simpcity.cr",
-    "cleartext": false
+    "cleartext": false,
+    "allowNavigation": [
+      "simpcity.cr",
+      "*.simpcity.cr"
+    ]
   }
 }

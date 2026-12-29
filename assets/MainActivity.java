@@ -23,6 +23,17 @@ public class MainActivity extends BridgeActivity {
     private WebChromeClient.CustomViewCallback customViewCallback;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    private void hideCustomView() {
+        if (customView == null) return;
+        FrameLayout decor = (FrameLayout) getWindow().getDecorView();
+        decor.removeView(customView);
+        customView = null;
+        if (customViewCallback != null) {
+            customViewCallback.onCustomViewHidden();
+            customViewCallback = null;
+        }
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -135,14 +146,7 @@ public class MainActivity extends BridgeActivity {
 
             @Override
             public void onHideCustomView() {
-                if (customView == null) return;
-                FrameLayout decor = (FrameLayout) getWindow().getDecorView();
-                decor.removeView(customView);
-                customView = null;
-                if (customViewCallback != null) {
-                    customViewCallback.onCustomViewHidden();
-                    customViewCallback = null;
-                }
+                hideCustomView();
             }
         });
 
@@ -150,7 +154,7 @@ public class MainActivity extends BridgeActivity {
             @Override
             public void handleOnBackPressed() {
                 if (customView != null) {
-                    onHideCustomView();
+                    hideCustomView();
                 } else if (webView.canGoBack()) {
                     webView.goBack();
                 } else {
@@ -162,7 +166,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    protected void onDestroy() {
+    public void onDestroy() {
         mainHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }

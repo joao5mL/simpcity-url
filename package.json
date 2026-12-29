@@ -1,0 +1,12 @@
+{
+  "name": "simpcity-webview",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "echo 'Sem etapa de build'"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/core": "^6.0.0"
+  }
+}
